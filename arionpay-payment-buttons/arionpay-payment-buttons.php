@@ -3,7 +3,7 @@
  * Plugin Name:       ArionPay Payment Buttons
  * Plugin URI:        https://arionpay.com
  * Description:       "Pay with crypto" buttons for any WordPress site: fixed prices, "enter your amount" and donations. Payments go straight to your own wallet.
- * Version:           1.0.0
+ * Version:           1.0.1
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            ArionPay
@@ -16,7 +16,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'ARIONPAY_BUTTONS_VERSION', '1.0.0' );
+define( 'ARIONPAY_BUTTONS_VERSION', '1.0.1' );
 
 if ( ! class_exists( '\ArionPay\Client', true ) ) {
 	require_once __DIR__ . '/lib/arionpay-php/autoload.php';
@@ -313,7 +313,9 @@ final class ArionPay_Buttons {
 		} catch ( \ArionPay\SignatureException $e ) {
 			return new \WP_REST_Response( array( 'error' => 'invalid_signature' ), 401 );
 		}
-		if ( \ArionPay\Webhook::isTestEvent( $event ) ) {
+		// "Send test webhook" events (ids evt_test_... and inv_test_...) are not button payments. Not the top-level "test"
+		// flag: since ArionPay 2.0.78 real events of test invoices carry it too, and in test mode those still count.
+		if ( 0 === strpos( (string) $event['id'], 'evt_test_' ) || 0 === strpos( (string) ( isset( $event['data']['invoice']['id'] ) ? $event['data']['invoice']['id'] : '' ), 'inv_test_' ) ) {
 			return new \WP_REST_Response( array( 'received' => true, 'test_event' => true ), 200 );
 		}
 		$invoice = $event['data']['invoice'];
@@ -331,6 +333,14 @@ final class ArionPay_Buttons {
 		}
 		$id      = $posts[0]->ID;
 		$current = get_post_meta( $id, '_arionpay_status', true );
+		if ( ! empty( $invoice['test'] ) && '1' !== self::option( 'test' ) ) {
+			// Anyone can pay a test invoice with pretend money on its checkout page: in live mode it is never marked
+			// paid and never fires 'arionpay_button_paid', even for a payment started while the site was in test mode.
+			$log   = (array) get_post_meta( $id, '_arionpay_events', true );
+			$log[] = gmdate( 'Y-m-d H:i' ) . ' UTC ' . sanitize_text_field( $event['type'] ) . ' ignored: TEST invoice (pretend money) and this site is now in live mode, so it was NOT marked paid';
+			update_post_meta( $id, '_arionpay_events', array_slice( $log, -30 ) );
+			return new \WP_REST_Response( array( 'received' => true, 'ignored' => 'test_invoice_in_live_mode' ), 200 );
+		}
 		if ( 'paid' !== $current ) { // a paid payment stays paid; later events are only kept in the log
 			update_post_meta( $id, '_arionpay_status', sanitize_key( isset( $invoice['status'] ) ? $invoice['status'] : '' ) );
 		}

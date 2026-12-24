@@ -58,3 +58,7 @@ Coming back from the payment page does not prove payment: check your ArionPay da
 - A payment that is not exact goes to **Payment Radar** in your ArionPay dashboard, where you decide.
 - Refunds are made from your own wallet.
 - The plugin sends ArionPay only the amount, currency, description and a reference. It does not collect names or emails.
+
+## Changes
+
+- **1.0.1** (security): a TEST invoice, which anyone can pay with pretend money, no longer marks a button payment paid (and no longer fires `arionpay_button_paid`) once the plugin is in live mode, even one started while it was still in test mode. Also: in test mode, payments of test invoices are confirmed by the webhook again. Since ArionPay 2.0.78 their webhooks carry `"test": true`, and the plugin took them for "Send test webhook" events and ignored them.
